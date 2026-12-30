@@ -315,6 +315,28 @@ export async function apiLoginEditor(
   }
 }
 
+export async function apiStartGuestSession(): Promise<{
+  ok: boolean;
+  role: 'guest';
+  scope: 'demo_readonly';
+  token?: string;
+}> {
+  try {
+    const res = await apiJson<{
+      ok?: boolean;
+      role?: string;
+      scope?: string;
+      token?: string;
+    }>('/api/admin/guest-session', { method: 'POST' });
+    if (res.ok && res.data.ok && res.data.token && res.data.role === 'guest') {
+      return { ok: true, role: 'guest', scope: 'demo_readonly', token: res.data.token };
+    }
+  } catch {
+    // Fallback to pure client-side demo_readonly mode if endpoint unreachable
+  }
+  return { ok: true, role: 'guest', scope: 'demo_readonly' };
+}
+
 export async function apiVerifyAdminSession(token: string): Promise<boolean> {
   try {
     const res = await apiJson<{ valid?: boolean }>(

@@ -64,6 +64,8 @@ interface IntegrationsPanelProps {
   ops: AdminOpsData;
   serverStatus: ServerConfigStatus | null;
   adminToken: string | null;
+  readOnly?: boolean;
+  onReadOnlyBlock?: () => void;
   onRefreshServerStatus: () => void;
   onApplyImportedData: (imported: {
     products: SiteConfig['products'];
@@ -84,6 +86,8 @@ export function IntegrationsPanel({
   ops,
   serverStatus,
   adminToken,
+  readOnly = false,
+  onReadOnlyBlock,
   onRefreshServerStatus,
   onApplyImportedData,
   onToast,
@@ -355,16 +359,20 @@ export function IntegrationsPanel({
   const [appsScriptErr, setAppsScriptErr] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!adminToken) return;
+    if (readOnly || !adminToken) return;
     apiGetAppsScriptConfig(adminToken).then((info) => {
       if (!info) return;
       setAppsScriptConfigured(info.configured);
       if (info.url) setAppsScriptUrl(info.url);
     });
-  }, [adminToken]);
+  }, [adminToken, readOnly]);
 
   const handleSaveAppsScript = async (e: FormEvent) => {
     e.preventDefault();
+    if (readOnly) {
+      onReadOnlyBlock?.();
+      return;
+    }
     if (!adminToken) {
       setAppsScriptErr('Inicia sesión como administrador primero.');
       return;
@@ -494,11 +502,11 @@ export function IntegrationsPanel({
           <div className="md:col-span-2 flex flex-wrap items-center gap-2.5">
             <button
               type="submit"
-              disabled={appsScriptBusy || !adminToken}
-              className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-primary text-on-primary text-[13px] font-semibold disabled:opacity-50 cursor-pointer"
+              disabled={readOnly || appsScriptBusy || !adminToken}
+              className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-primary text-on-primary text-[13px] font-semibold disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               <Link2 className="w-4 h-4" aria-hidden="true" />
-              <span>{appsScriptBusy ? 'Conectando...' : 'Guardar y probar'}</span>
+              <span>{readOnly ? 'Bloqueado (invitado)' : appsScriptBusy ? 'Conectando...' : 'Guardar y probar'}</span>
             </button>
             {appsScriptConfigured && (
               <>
@@ -938,11 +946,11 @@ export function IntegrationsPanel({
               </span>
               <button
                 type="submit"
-                disabled={emailBusy || !brevoReady || !adminToken}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-primary text-on-primary text-[13px] font-semibold hover:opacity-95 disabled:opacity-50 cursor-pointer"
+                disabled={readOnly || emailBusy || !brevoReady || !adminToken}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-primary text-on-primary text-[13px] font-semibold hover:opacity-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
                 <Send className="w-4 h-4" aria-hidden="true" />
-                <span>{emailBusy ? 'Enviando...' : 'Enviar correo'}</span>
+                <span>{readOnly ? 'Bloqueado (invitado)' : emailBusy ? 'Enviando...' : 'Enviar correo'}</span>
               </button>
             </div>
           </form>

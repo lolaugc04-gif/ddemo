@@ -188,7 +188,8 @@ function isCouponExpired(expiresAt?: string): boolean {
 }
 
 interface SessionPayload {
-  role: 'admin' | 'user';
+  role: 'admin' | 'user' | 'guest';
+  scope?: 'demo_readonly';
   userId?: string;
   email?: string;
   exp: number;
@@ -279,11 +280,39 @@ function verifyToken(authHeader: string | null, secret: string): SessionPayload 
   try {
     const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as SessionPayload;
     if (!parsed || typeof parsed.exp !== 'number' || parsed.exp < Date.now()) return null;
-    if (parsed.role !== 'admin' && parsed.role !== 'user') return null;
+    if (parsed.role !== 'admin' && parsed.role !== 'user' && parsed.role !== 'guest') return null;
     return parsed;
   } catch {
     return null;
   }
+}
+
+function requireAdmin(
+  req: Request,
+  secret: string,
+  unauthorizedMsg = 'Sesión de administrador requerida.'
+): { ok: true; session: SessionPayload } | { ok: false; response: Response } {
+  const session = verifyToken(req.headers.get('authorization'), secret);
+  if (!session) {
+    return { ok: false, response: jsonResponse({ ok: false, error: unauthorizedMsg }, 401) };
+  }
+  if (session.role === 'guest' || session.scope === 'demo_readonly') {
+    return {
+      ok: false,
+      response: jsonResponse(
+        {
+          ok: false,
+          readOnly: true,
+          error: 'Modo invitado (solo lectura): no tienes permiso para realizar esta acción.',
+        },
+        403
+      ),
+    };
+  }
+  if (session.role !== 'admin') {
+    return { ok: false, response: jsonResponse({ ok: false, error: unauthorizedMsg }, 403) };
+  }
+  return { ok: true, session };
 }
 
 function hashPasswordScrypt(password: string): string {
@@ -410,10 +439,8 @@ export default async function handler(req: Request, context: Context): Promise<R
 
     if (path === '/api/config' && method === 'PUT') {
       const secret = await getSessionSecret();
-      const session = verifyToken(req.headers.get('authorization'), secret);
-      if (!session || session.role !== 'admin') {
-        return jsonResponse({ ok: false, error: 'Se requiere sesión de administrador.' }, 401);
-      }
+      const auth = requireAdmin(req, secret, 'Se requiere sesión de administrador.');
+      if (!auth.ok) return auth.response;
       const body = await readJsonBody<{ config?: unknown }>(req);
       if (!body || !body.config || typeof body.config !== 'object') {
         return jsonResponse({ ok: false, error: 'Configuración inválida.' }, 400);
@@ -430,10 +457,8 @@ export default async function handler(req: Request, context: Context): Promise<R
     // -------- Admin Ops (Shipments, Lockers, Quotes) --------
     if (path === '/api/ops' && method === 'GET') {
       const secret = await getSessionSecret();
-      const session = verifyToken(req.headers.get('authorization'), secret);
-      if (!session || session.role !== 'admin') {
-        return jsonResponse({ ok: false, error: 'Se requiere sesión de administrador.' }, 401);
-      }
+      const auth = requireAdmin(req, secret, 'Se requiere sesión de administrador.');
+      if (!auth.ok) return auth.response;
       const store = getStoreInstance();
       const ops = await store.get(KEYS.ADMIN_OPS, { type: 'json' });
       return jsonResponse({ ok: true, ops: ops ?? null });
@@ -441,10 +466,8 @@ export default async function handler(req: Request, context: Context): Promise<R
 
     if (path === '/api/ops' && method === 'PUT') {
       const secret = await getSessionSecret();
-      const session = verifyToken(req.headers.get('authorization'), secret);
-      if (!session || session.role !== 'admin') {
-        return jsonResponse({ ok: false, error: 'Se requiere sesión de administrador.' }, 401);
-      }
+      const auth = requireAdmin(req, secret, 'Se requiere sesión de administrador.');
+      if (!auth.ok) return auth.response;
       const body = await readJsonBody<{ ops?: Record<string, unknown> }>(req);
       if (!body || !body.ops || typeof body.ops !== 'object') {
         return jsonResponse({ ok: false, error: 'Datos de operaciones inválidos.' }, 400);
@@ -576,10 +599,8 @@ export default async function handler(req: Request, context: Context): Promise<R
 
     if (path === '/api/admin/editor-password' && method === 'PUT') {
       const secret = await getSessionSecret();
-      const session = verifyToken(req.headers.get('authorization'), secret);
-      if (!session || session.role !== 'admin') {
-        return jsonResponse({ ok: false, error: 'Sesión de administrador requerida.' }, 401);
-      }
+      const auth = requireAdmin(req, secret, 'Sesión de administrador requerida.');
+      if (!auth.ok) return auth.response;
       const body = await readJsonBody<{ password?: string }>(req);
       const password = typeof body?.password === 'string' ? body.password : '';
       if (password.length < 6) {
@@ -773,11 +794,38 @@ export default async function handler(req: Request, context: Context): Promise<R
       });
     }
 
+    // -------- Admin Guest (Read-Only Demo) Session --------
+    if (path === '/api/admin/guest-session' && method === 'POST') {
+      const secret = await getSessionSecret();
+      const expiresAt = Date.now() + 2 * 60 * 60 * 1000; // 2 hours
+      const token = signToken(
+        { role: 'guest', scope: 'demo_readonly', email: 'invitado@demo.local', exp: expiresAt },
+        secret
+      );
+      return jsonResponse({
+        ok: true,
+        role: 'guest',
+        scope: 'demo_readonly',
+        readOnly: true,
+        token,
+        expiresAt,
+      });
+    }
+
     if (path === '/api/admin/verify-session' && method === 'POST') {
       const secret = await getSessionSecret();
       const session = verifyToken(req.headers.get('authorization'), secret);
-      if (!session || session.role !== 'admin') {
+      if (!session) {
         return jsonResponse({ valid: false }, 401);
+      }
+      if (session.role === 'guest' || session.scope === 'demo_readonly') {
+        return jsonResponse(
+          { valid: false, role: 'guest', scope: 'demo_readonly', readOnly: true },
+          403
+        );
+      }
+      if (session.role !== 'admin') {
+        return jsonResponse({ valid: false }, 403);
       }
       return jsonResponse({ valid: true, role: session.role, email: session.email });
     }
@@ -785,10 +833,8 @@ export default async function handler(req: Request, context: Context): Promise<R
     // -------- Admin Accounts Management --------
     if (path === '/api/admin/accounts' && method === 'GET') {
       const secret = await getSessionSecret();
-      const session = verifyToken(req.headers.get('authorization'), secret);
-      if (!session || session.role !== 'admin') {
-        return jsonResponse({ ok: false, error: 'Sesión de administrador requerida.' }, 401);
-      }
+      const auth = requireAdmin(req, secret, 'Sesión de administrador requerida.');
+      if (!auth.ok) return auth.response;
       const store = getStoreInstance();
       const accounts = await loadAccountsFromStore(store);
       return jsonResponse({ ok: true, accounts: accounts.map(sanitizeUser) });
@@ -796,10 +842,8 @@ export default async function handler(req: Request, context: Context): Promise<R
 
     if (path === '/api/admin/accounts' && method === 'PUT') {
       const secret = await getSessionSecret();
-      const session = verifyToken(req.headers.get('authorization'), secret);
-      if (!session || session.role !== 'admin') {
-        return jsonResponse({ ok: false, error: 'Sesión de administrador requerida.' }, 401);
-      }
+      const auth = requireAdmin(req, secret, 'Sesión de administrador requerida.');
+      if (!auth.ok) return auth.response;
       const body = await readJsonBody<{ accounts?: StoredUserAccount[] }>(req);
       if (!body || !Array.isArray(body.accounts)) {
         return jsonResponse({ ok: false, error: 'Lista de cuentas inválida.' }, 400);
@@ -1085,10 +1129,8 @@ export default async function handler(req: Request, context: Context): Promise<R
 
     if (path === '/api/admin/coupons/grant' && method === 'POST') {
       const secret = await getSessionSecret();
-      const session = verifyToken(req.headers.get('authorization'), secret);
-      if (!session || session.role !== 'admin') {
-        return jsonResponse({ ok: false, error: 'Sesión de administrador requerida.' }, 401);
-      }
+      const auth = requireAdmin(req, secret, 'Sesión de administrador requerida.');
+      if (!auth.ok) return auth.response;
       const body = await readJsonBody<{ coupon?: StoredCouponDef; targetEmail?: string }>(req);
       const def = body?.coupon;
       if (!def || typeof def.code !== 'string' || !def.code.trim()) {
@@ -1373,10 +1415,8 @@ export default async function handler(req: Request, context: Context): Promise<R
 
     if (path === '/api/admin/receipts' && method === 'GET') {
       const secret = await getSessionSecret();
-      const session = verifyToken(req.headers.get('authorization'), secret);
-      if (!session || session.role !== 'admin') {
-        return jsonResponse({ ok: false, error: 'Sesión de administrador requerida.' }, 401);
-      }
+      const auth = requireAdmin(req, secret, 'Sesión de administrador requerida.');
+      if (!auth.ok) return auth.response;
       const store = getStoreInstance();
       const all = ((await store.get(KEYS.PAYMENT_RECEIPTS, { type: 'json' })) || []) as unknown[];
       return jsonResponse({ ok: true, receipts: Array.isArray(all) ? all : [] });
@@ -1384,10 +1424,8 @@ export default async function handler(req: Request, context: Context): Promise<R
 
     if (path.startsWith('/api/admin/receipts/') && method === 'PUT') {
       const secret = await getSessionSecret();
-      const session = verifyToken(req.headers.get('authorization'), secret);
-      if (!session || session.role !== 'admin') {
-        return jsonResponse({ ok: false, error: 'Sesión de administrador requerida.' }, 401);
-      }
+      const auth = requireAdmin(req, secret, 'Sesión de administrador requerida.');
+      if (!auth.ok) return auth.response;
       const receiptId = decodeURIComponent(path.slice('/api/admin/receipts/'.length));
       const body = await readJsonBody<{ status?: 'pendiente' | 'verificado' | 'rechazado' }>(req);
       if (!body?.status || !['pendiente', 'verificado', 'rechazado'].includes(body.status)) {
@@ -1408,10 +1446,8 @@ export default async function handler(req: Request, context: Context): Promise<R
     // -------- Google Apps Script Web App Sync (Admin only) --------
     if (path === '/api/apps-script/config' && method === 'GET') {
       const secret = await getSessionSecret();
-      const session = verifyToken(req.headers.get('authorization'), secret);
-      if (!session || session.role !== 'admin') {
-        return jsonResponse({ ok: false, error: 'Sesión de administrador requerida.' }, 401);
-      }
+      const auth = requireAdmin(req, secret, 'Sesión de administrador requerida.');
+      if (!auth.ok) return auth.response;
       const store = getStoreInstance();
       const { cfg, source } = await resolveAppsScriptConfig(store);
       return jsonResponse({
@@ -1426,10 +1462,8 @@ export default async function handler(req: Request, context: Context): Promise<R
 
     if (path === '/api/apps-script/config' && method === 'PUT') {
       const secret = await getSessionSecret();
-      const session = verifyToken(req.headers.get('authorization'), secret);
-      if (!session || session.role !== 'admin') {
-        return jsonResponse({ ok: false, error: 'Sesión de administrador requerida.' }, 401);
-      }
+      const auth = requireAdmin(req, secret, 'Sesión de administrador requerida.');
+      if (!auth.ok) return auth.response;
       const body = await readJsonBody<{ url?: string; token?: string }>(req);
       const urlInput = typeof body?.url === 'string' ? body.url.trim() : '';
       const tokenInput = typeof body?.token === 'string' ? body.token.trim() : '';
@@ -1467,10 +1501,8 @@ export default async function handler(req: Request, context: Context): Promise<R
 
     if (path === '/api/apps-script/push' && method === 'POST') {
       const secret = await getSessionSecret();
-      const session = verifyToken(req.headers.get('authorization'), secret);
-      if (!session || session.role !== 'admin') {
-        return jsonResponse({ ok: false, error: 'Sesión de administrador requerida.' }, 401);
-      }
+      const auth = requireAdmin(req, secret, 'Sesión de administrador requerida.');
+      if (!auth.ok) return auth.response;
       const store = getStoreInstance();
       const { cfg } = await resolveAppsScriptConfig(store);
       if (!cfg) {
@@ -1506,10 +1538,8 @@ export default async function handler(req: Request, context: Context): Promise<R
 
     if (path === '/api/apps-script/pull' && method === 'POST') {
       const secret = await getSessionSecret();
-      const session = verifyToken(req.headers.get('authorization'), secret);
-      if (!session || session.role !== 'admin') {
-        return jsonResponse({ ok: false, error: 'Sesión de administrador requerida.' }, 401);
-      }
+      const auth = requireAdmin(req, secret, 'Sesión de administrador requerida.');
+      if (!auth.ok) return auth.response;
       const store = getStoreInstance();
       const { cfg } = await resolveAppsScriptConfig(store);
       if (!cfg) {
@@ -1554,13 +1584,12 @@ export default async function handler(req: Request, context: Context): Promise<R
     // -------- Brevo email send (Admin only) --------
     if (path === '/api/email/send' && method === 'POST') {
       const secret = await getSessionSecret();
-      const session = verifyToken(req.headers.get('authorization'), secret);
-      if (!session || session.role !== 'admin') {
-        return jsonResponse(
-          { ok: false, error: 'Inicia sesión como administrador para enviar correos.' },
-          401
-        );
-      }
+      const auth = requireAdmin(
+        req,
+        secret,
+        'Inicia sesión como administrador para enviar correos.'
+      );
+      if (!auth.ok) return auth.response;
       const apiKey = getEnv('BREVO_API_KEY');
       const senderEmail = getEnv('BREVO_SENDER_EMAIL');
       const senderName = getEnv('BREVO_SENDER_NAME') || 'DOMODACHI SHOP';

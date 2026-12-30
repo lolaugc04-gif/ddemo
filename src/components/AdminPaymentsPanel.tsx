@@ -7,6 +7,9 @@ import { apiAdminFetchReceipts, apiAdminUpdateReceiptStatus } from '../services/
 interface AdminPaymentsPanelProps {
   config: SiteConfig;
   adminToken: string | null;
+  readOnly?: boolean;
+  demoReceipts?: PaymentReceipt[];
+  onReadOnlyBlock?: () => void;
   onSaveConfig: (next: SiteConfig, msg?: string) => void;
   onToast: (msg: string) => void;
 }
@@ -20,6 +23,9 @@ const RECEIPT_BADGE: Record<ReceiptStatus, string> = {
 export function AdminPaymentsPanel({
   config,
   adminToken,
+  readOnly = false,
+  demoReceipts = [],
+  onReadOnlyBlock,
   onSaveConfig,
   onToast,
 }: AdminPaymentsPanelProps) {
@@ -30,10 +36,14 @@ export function AdminPaymentsPanel({
   const [accountNumber, setAccountNumber] = useState('');
   const [instructions, setInstructions] = useState('');
 
-  const [receipts, setReceipts] = useState<PaymentReceipt[]>([]);
+  const [receipts, setReceipts] = useState<PaymentReceipt[]>(() => (readOnly ? demoReceipts : []));
   const [loadingReceipts, setLoadingReceipts] = useState(false);
 
   const refreshReceipts = async () => {
+    if (readOnly) {
+      setReceipts(demoReceipts);
+      return;
+    }
     if (!adminToken) return;
     setLoadingReceipts(true);
     try {
@@ -46,10 +56,14 @@ export function AdminPaymentsPanel({
 
   useEffect(() => {
     refreshReceipts();
-  }, [adminToken]);
+  }, [adminToken, readOnly]);
 
   const handleAddAccount = (e: FormEvent) => {
     e.preventDefault();
+    if (readOnly) {
+      onReadOnlyBlock?.();
+      return;
+    }
     if (!bankName.trim()) return;
     const nextAcc: PaymentAccount = {
       id: `bank_${Date.now()}`,
@@ -71,6 +85,10 @@ export function AdminPaymentsPanel({
   };
 
   const handleRemoveAccount = (id: string) => {
+    if (readOnly) {
+      onReadOnlyBlock?.();
+      return;
+    }
     onSaveConfig(
       { ...config, paymentAccounts: accounts.filter((a) => a.id !== id) },
       'Cuenta eliminada.'
@@ -78,6 +96,10 @@ export function AdminPaymentsPanel({
   };
 
   const handleReceiptStatus = async (id: string, status: ReceiptStatus) => {
+    if (readOnly) {
+      onReadOnlyBlock?.();
+      return;
+    }
     if (!adminToken) return;
     const ok = await apiAdminUpdateReceiptStatus(id, status, adminToken);
     if (ok) {
@@ -122,9 +144,10 @@ export function AdminPaymentsPanel({
                 </div>
                 <button
                   type="button"
+                  disabled={readOnly}
                   onClick={() => handleRemoveAccount(acc.id)}
                   aria-label={`Eliminar ${acc.bankName}`}
-                  className="p-1.5 text-on-surface-variant hover:text-error cursor-pointer shrink-0"
+                  className="p-1.5 text-on-surface-variant hover:text-error disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer shrink-0"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -173,10 +196,11 @@ export function AdminPaymentsPanel({
           <div className="sm:col-span-2">
             <button
               type="submit"
-              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-primary text-on-primary text-[13px] font-semibold cursor-pointer"
+              disabled={readOnly}
+              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-primary text-on-primary text-[13px] font-semibold disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              <span>Agregar cuenta de pago</span>
+              <span>{readOnly ? 'Solo lectura (invitado)' : 'Agregar cuenta de pago'}</span>
             </button>
           </div>
         </form>
@@ -252,8 +276,9 @@ export function AdminPaymentsPanel({
                   </span>
                   <select
                     value={rcpt.status}
+                    disabled={readOnly}
                     onChange={(e) => handleReceiptStatus(rcpt.id, e.target.value as ReceiptStatus)}
-                    className="rounded-lg bg-surface border border-outline px-2.5 py-1.5 text-[12px] text-on-surface"
+                    className="rounded-lg bg-surface border border-outline px-2.5 py-1.5 text-[12px] text-on-surface disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <option value="pendiente">En revisión</option>
                     <option value="verificado">Verificado</option>

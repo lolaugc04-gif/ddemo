@@ -294,6 +294,9 @@ function pullSnapshot_(ss) {
 function doGet(e) {
   try {
     var params = (e && e.parameter) || {};
+    if (String(params.role || '').toLowerCase() === 'guest' || String(params.role || '').toLowerCase() === 'demo_readonly') {
+      return jsonOut_({ ok: false, status: 403, error: 'Modo invitado (solo lectura): acceso denegado.' });
+    }
     if (!checkSecret_(params.token)) {
       return jsonOut_({ ok: false, error: 'Token inválido.' });
     }
@@ -317,6 +320,10 @@ function doGet(e) {
 function doPost(e) {
   try {
     var body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    var reqRole = String(body.role || '').toLowerCase();
+    if (reqRole === 'guest' || reqRole === 'demo_readonly') {
+      return jsonOut_({ ok: false, status: 403, error: 'Modo invitado (solo lectura): operación de escritura bloqueada.' });
+    }
     if (!checkSecret_(body.token)) {
       return jsonOut_({ ok: false, error: 'Token inválido.' });
     }

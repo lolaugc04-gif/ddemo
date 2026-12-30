@@ -45,6 +45,7 @@ import {
   apiLoginEditor,
   apiResetAdminPassword,
   apiSetupEditor,
+  apiStartGuestSession,
   apiUpdateEditorPassword,
   apiVerifyAdminSession,
   fetchRemoteAccounts,
@@ -53,6 +54,12 @@ import {
   saveRemoteOps,
   setAdminTokenStored,
 } from '../services/api';
+import {
+  DEMO_ADMIN_ACCOUNTS,
+  DEMO_ADMIN_CONFIG,
+  DEMO_ADMIN_OPS,
+  DEMO_ADMIN_RECEIPTS,
+} from '../data/demoAdminData';
 import {
   AdminOpsData,
   LockerItem,
@@ -190,18 +197,26 @@ const QUOTE_STATUS_META: Record<QuoteStatus, { label: string; badgeClass: string
 };
 
 export function EditorView({
-  config,
-  accounts,
+  config: realConfig,
+  accounts: realAccounts,
   editorAccount,
   onEditorAuthenticated,
   onEditorSignOut,
-  onSaveConfig,
-  onResetConfig,
-  onUpdateAccounts,
+  onSaveConfig: realOnSaveConfig,
+  onResetConfig: realOnResetConfig,
+  onUpdateAccounts: realOnUpdateAccounts,
   onAccountsHydrated,
   onViewCatalog,
   onExit,
 }: EditorViewProps) {
+  // Guest (demo_readonly) mode — strictly isolated in memory, never grants admin rights
+  const [guestMode, setGuestMode] = useState(false);
+  const [guestBusy, setGuestBusy] = useState(false);
+  const [guestToken, setGuestToken] = useState<string | null>(null);
+  const isGuest = guestMode && !editorAccount;
+
+  const config = isGuest ? DEMO_ADMIN_CONFIG : realConfig;
+  const accounts = isGuest ? DEMO_ADMIN_ACCOUNTS : realAccounts;
   // Auth state (determined by server status)
   const [hasExistingEditor, setHasExistingEditor] = useState<boolean>(false);
   const [authName, setAuthName] = useState('');
@@ -239,7 +254,8 @@ export function EditorView({
   const [confirmReset, setConfirmReset] = useState(false);
 
   // Admin Ops (shipments, lockers, quotes)
-  const [ops, setOps] = useState<AdminOpsData>(() => loadAdminOps());
+  const [realOps, setOps] = useState<AdminOpsData>(() => loadAdminOps());
+  const ops = isGuest ? DEMO_ADMIN_OPS : realOps;
 
   // Shipments modals
   const [quoteShipment, setQuoteShipment] = useState<ShipmentItem | null>(null);
@@ -310,12 +326,13 @@ export function EditorView({
   const logoImageInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    if (editorAccount) {
+    if (editorAccount && !isGuest) {
       applyThemeToDocument(draft.theme);
     }
-  }, [draft.theme, editorAccount]);
+  }, [draft.theme, editorAccount, isGuest]);
 
   const hydrateAdminData = async (token: string) => {
+    if (isGuest) return;
     const [remoteOps, remoteAccounts] = await Promise.all([
       fetchRemoteOps(token),
       fetchRemoteAccounts(token),
@@ -330,10 +347,15 @@ export function EditorView({
   };
 
   useEffect(() => {
-    if (!hasUnsaved) {
-      setDraft(config);
+    if (isGuest) {
+      setDraft(DEMO_ADMIN_CONFIG);
+      setHasUnsaved(false);
+      return;
     }
-  }, [config, hasUnsaved]);
+    if (!hasUnsaved) {
+      setDraft(realConfig);
+    }
+  }, [realConfig, hasUnsaved, isGuest]);
 
   useEffect(() => {
     const existingToken = getAdminToken();
@@ -378,7 +400,39 @@ export function EditorView({
     }, 3200);
   };
 
+  const notifyReadOnly = () => {
+    showToast('Modo invitado (solo lectura): los cambios no se guardan.');
+  };
+
+  const onSaveConfig = (next: SiteConfig) => {
+    if (isGuest) {
+      notifyReadOnly();
+      return;
+    }
+    realOnSaveConfig(next);
+  };
+
+  const onResetConfig = (): SiteConfig => {
+    if (isGuest) {
+      notifyReadOnly();
+      return DEMO_ADMIN_CONFIG;
+    }
+    return realOnResetConfig();
+  };
+
+  const onUpdateAccounts = (next: UserAccount[]) => {
+    if (isGuest) {
+      notifyReadOnly();
+      return;
+    }
+    realOnUpdateAccounts(next);
+  };
+
   const persistOps = (next: AdminOpsData, msg?: string) => {
+    if (isGuest) {
+      notifyReadOnly();
+      return;
+    }
     setOps(next);
     saveAdminOps(next);
     if (adminToken) {
@@ -388,6 +442,10 @@ export function EditorView({
   };
 
   const updateDraft = (updater: (prev: SiteConfig) => SiteConfig) => {
+    if (isGuest) {
+      notifyReadOnly();
+      return;
+    }
     setDraft((prev) => {
       const next = updater(prev);
       setHasUnsaved(true);
@@ -396,6 +454,10 @@ export function EditorView({
   };
 
   const persistConfig = (next: SiteConfig, msg?: string) => {
+    if (isGuest) {
+      notifyReadOnly();
+      return;
+    }
     const saved: SiteConfig = { ...next, updatedAt: new Date().toISOString() };
     setDraft(saved);
     onSaveConfig(saved);
@@ -593,6 +655,10 @@ export function EditorView({
 
   // --- Shipment handlers ---
   const handleGenerateBatchLabels = () => {
+    if (isGuest) {
+      notifyReadOnly();
+      return;
+    }
     const generated: string[] = [];
     const nextShipments = ops.shipments.map((s) => {
       if (s.status === 'por_cotizar' || !s.trackingCode) {
@@ -617,6 +683,10 @@ export function EditorView({
 
   const handleSendQuoteSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (isGuest) {
+      notifyReadOnly();
+      return;
+    }
     if (!quoteShipment) return;
     const amount = Math.max(0, Number.parseFloat(shipQuoteAmount) || 0);
     const weight = Math.max(0.1, Number.parseFloat(shipWeight) || quoteShipment.weightKg);
@@ -687,6 +757,10 @@ export function EditorView({
 
   const handleCreateShipment = (e: FormEvent) => {
     e.preventDefault();
+    if (isGuest) {
+      notifyReadOnly();
+      return;
+    }
     if (!shipClient.trim() || !shipDest.trim()) return;
     const newShip: ShipmentItem = {
       id: `ship_${Date.now()}`,
@@ -931,7 +1005,35 @@ export function EditorView({
     onUpdateAccounts(accounts.map((acc) => (acc.id === id ? updater(acc) : acc)));
   };
 
+  const handleEnterGuestMode = async () => {
+    setAuthError(null);
+    setGuestBusy(true);
+    try {
+      const session = await apiStartGuestSession();
+      setGuestToken(session.token || null);
+      setGuestMode(true);
+      setDraft(DEMO_ADMIN_CONFIG);
+      setHasUnsaved(false);
+      setActiveSection('envios');
+      showToast('Entraste en modo invitado (solo lectura).');
+    } finally {
+      setGuestBusy(false);
+    }
+  };
+
+  const handleExitGuestMode = () => {
+    setGuestMode(false);
+    setGuestToken(null);
+    setDraft(realConfig);
+    setHasUnsaved(false);
+    setActiveSection('envios');
+  };
+
   const handleExportJson = () => {
+    if (isGuest) {
+      notifyReadOnly();
+      return;
+    }
     const blob = new Blob([JSON.stringify({ config: draft, ops }, null, 2)], {
       type: 'application/json',
     });
@@ -945,6 +1047,11 @@ export function EditorView({
   };
 
   const handleImportJson = (e: ChangeEvent<HTMLInputElement>) => {
+    if (isGuest) {
+      notifyReadOnly();
+      e.target.value = '';
+      return;
+    }
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
@@ -970,7 +1077,7 @@ export function EditorView({
   };
 
   // --- Admin Login Screen (styled to match screenshot identity) ---
-  if (!editorAccount) {
+  if (!editorAccount && !isGuest) {
     return (
       <main className="min-h-screen flex items-center justify-center p-4 sm:p-6 bg-background text-on-background">
         <section className="w-full max-w-md bg-surface rounded-2xl border border-outline-variant p-6 sm:p-8 flex flex-col gap-6">
@@ -1301,6 +1408,21 @@ export function EditorView({
               )}
             </form>
           )}
+
+          <div className="pt-4 border-t border-outline-variant flex flex-col gap-2">
+            <button
+              type="button"
+              disabled={guestBusy}
+              onClick={handleEnterGuestMode}
+              className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-surface-container border border-outline hover:border-primary text-[13px] font-semibold text-on-surface hover:text-primary transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              <Eye className="w-4 h-4" aria-hidden="true" />
+              <span>{guestBusy ? 'Abriendo vista previa...' : 'Entrar como invitado (vista previa)'}</span>
+            </button>
+            <p className="text-[11px] text-center text-on-surface-variant leading-snug">
+              Solo lectura con datos de ejemplo. No expone datos reales ni permite guardar cambios.
+            </p>
+          </div>
         </section>
       </main>
     );
@@ -1437,13 +1559,17 @@ export function EditorView({
         <button
           type="button"
           onClick={() => {
+            if (isGuest) {
+              handleExitGuestMode();
+              return;
+            }
             setAdminToken(null);
             onEditorSignOut();
           }}
           className="flex items-center gap-3 py-2 pl-6 pr-4 text-[13px] font-semibold text-on-surface-variant/80 hover:text-error whitespace-nowrap transition-colors cursor-pointer text-left"
         >
           <LogOut className="w-[16px] h-[16px] shrink-0" strokeWidth={2} aria-hidden="true" />
-          <span>Cerrar sesión</span>
+          <span>{isGuest ? 'Salir de modo invitado' : 'Cerrar sesión'}</span>
         </button>
       </div>
     </div>
@@ -1494,7 +1620,38 @@ export function EditorView({
           </button>
         </header>
 
-        <main className="flex-1 w-full max-w-[1200px] px-5 sm:px-8 lg:px-10 py-8 flex flex-col gap-6">
+        {/* Persistent Guest Read-Only Banner */}
+        {isGuest && (
+          <div
+            role="alert"
+            className="sticky top-0 z-40 w-full bg-warning-container border-b border-warning/40 text-on-warning-container px-4 sm:px-8 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[13px]"
+          >
+            <div className="flex items-center gap-2 font-semibold min-w-0">
+              <Eye className="w-4 h-4 text-warning shrink-0" aria-hidden="true" />
+              <span>
+                Modo invitado (solo lectura) — Puedes explorar todas las funciones del panel, pero los cambios no se guardan.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleExitGuestMode}
+              className="px-3 py-1 rounded-full bg-surface border border-outline text-[12px] font-semibold text-on-surface hover:border-primary shrink-0 cursor-pointer"
+            >
+              Salir
+            </button>
+          </div>
+        )}
+
+        <main
+          onSubmitCapture={(e) => {
+            if (isGuest) {
+              e.preventDefault();
+              e.stopPropagation();
+              notifyReadOnly();
+            }
+          }}
+          className="flex-1 w-full max-w-[1200px] px-5 sm:px-8 lg:px-10 py-8 flex flex-col gap-6"
+        >
           {toast && (
             <div
               role="status"
@@ -1668,7 +1825,7 @@ export function EditorView({
                     Resumen general
                   </h1>
                   <p className="text-[14px] text-on-surface-variant">
-                    Hola, {editorAccount.name}. Estado actual de {draft.brandName}.
+                    Hola, {isGuest ? 'Invitado (solo lectura)' : editorAccount?.name}. Estado actual de {draft.brandName}.
                   </p>
                 </div>
                 <button
@@ -3062,7 +3219,10 @@ export function EditorView({
               {configSubTab === 'pagos' && (
                 <AdminPaymentsPanel
                   config={draft}
-                  adminToken={adminToken}
+                  adminToken={isGuest ? guestToken : adminToken}
+                  readOnly={isGuest}
+                  demoReceipts={DEMO_ADMIN_RECEIPTS}
+                  onReadOnlyBlock={notifyReadOnly}
                   onSaveConfig={(next, msg) => persistConfig(next, msg)}
                   onToast={showToast}
                 />
@@ -3073,11 +3233,30 @@ export function EditorView({
                   config={draft}
                   accounts={accounts}
                   ops={ops}
-                  serverStatus={serverStatus}
-                  adminToken={adminToken}
-                  onRefreshServerStatus={fetchServerStatus}
+                  serverStatus={
+                    isGuest
+                      ? {
+                          hasAdminPin: false,
+                          hasBrevoKey: false,
+                          hasBrevoSender: false,
+                          hasEditorAccount: true,
+                          hasAppsScript: false,
+                          backend: 'demo_readonly',
+                        }
+                      : serverStatus
+                  }
+                  adminToken={isGuest ? null : adminToken}
+                  readOnly={isGuest}
+                  onReadOnlyBlock={notifyReadOnly}
+                  onRefreshServerStatus={() => {
+                    if (isGuest) {
+                      notifyReadOnly();
+                      return;
+                    }
+                    fetchServerStatus();
+                  }}
                   onToast={showToast}
-                  onRequestPinUnlock={verifyServerPin}
+                  onRequestPinUnlock={isGuest ? undefined : verifyServerPin}
                   onApplyImportedData={(imported) => {
                     persistConfig(
                       {
@@ -3107,18 +3286,26 @@ export function EditorView({
                         Cambiar contraseña
                       </h2>
                     </div>
-                    <p className="text-[13px] text-on-surface-variant">{editorAccount.email}</p>
+                    <p className="text-[13px] text-on-surface-variant">
+                      {isGuest ? 'invitado@demo.local (solo lectura)' : editorAccount?.email}
+                    </p>
                     <div className="flex flex-wrap gap-2">
                       <input
                         type="password"
+                        disabled={isGuest}
                         value={newPassword}
                         onChange={(e) => setNewPassword(e.target.value)}
-                        placeholder="Nueva contraseña (mín. 6)"
-                        className="flex-1 min-w-[180px] rounded-xl bg-surface-container border border-outline px-3 py-2 text-[14px] text-on-surface"
+                        placeholder={isGuest ? 'Bloqueado en modo invitado' : 'Nueva contraseña (mín. 6)'}
+                        className="flex-1 min-w-[180px] rounded-xl bg-surface-container border border-outline px-3 py-2 text-[14px] text-on-surface disabled:opacity-50"
                       />
                       <button
                         type="button"
+                        disabled={isGuest}
                         onClick={async () => {
+                          if (isGuest) {
+                            notifyReadOnly();
+                            return;
+                          }
                           if (newPassword.trim().length < 6) {
                             setPwdMsg('Usa al menos 6 caracteres.');
                             return;
@@ -3131,9 +3318,9 @@ export function EditorView({
                           setPwdMsg(res.ok ? 'Contraseña actualizada en el servidor.' : res.error || 'Error al actualizar.');
                           if (res.ok) setNewPassword('');
                         }}
-                        className="px-5 py-2 rounded-full bg-primary text-on-primary text-[13px] font-semibold cursor-pointer"
+                        className="px-5 py-2 rounded-full bg-primary text-on-primary text-[13px] font-semibold disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
                       >
-                        Actualizar
+                        {isGuest ? 'Bloqueado' : 'Actualizar'}
                       </button>
                     </div>
                     {pwdMsg && <p className="text-[12px] text-on-surface-variant">{pwdMsg}</p>}
@@ -3142,26 +3329,36 @@ export function EditorView({
                   <div className="bg-surface rounded-2xl border border-outline-variant p-6 flex flex-col gap-4">
                     <h2 className="text-[16px] font-semibold text-on-surface">Respaldo y datos</h2>
                     <div className="flex flex-wrap gap-2.5">
-                      <a
-                        href="/domodachi-shop-proyecto.zip"
-                        download="domodachi-shop-proyecto.zip"
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-primary text-on-primary text-[13px] font-semibold hover:opacity-95 cursor-pointer"
-                      >
-                        <Download className="w-4 h-4" />
-                        <span>Descargar código (.zip)</span>
-                      </a>
+                      {!isGuest && (
+                        <a
+                          href="/domodachi-shop-proyecto.zip"
+                          download="domodachi-shop-proyecto.zip"
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-primary text-on-primary text-[13px] font-semibold hover:opacity-95 cursor-pointer"
+                        >
+                          <Download className="w-4 h-4" />
+                          <span>Descargar código (.zip)</span>
+                        </a>
+                      )}
                       <button
                         type="button"
+                        disabled={isGuest}
                         onClick={handleExportJson}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-surface-container border border-outline text-[13px] font-semibold text-on-surface hover:border-primary cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-surface-container border border-outline text-[13px] font-semibold text-on-surface hover:border-primary disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
                       >
                         <Download className="w-4 h-4" />
                         <span>Exportar JSON</span>
                       </button>
                       <button
                         type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-surface-container border border-outline text-[13px] font-semibold text-on-surface hover:border-primary cursor-pointer"
+                        disabled={isGuest}
+                        onClick={() => {
+                          if (isGuest) {
+                            notifyReadOnly();
+                            return;
+                          }
+                          fileInputRef.current?.click();
+                        }}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-surface-container border border-outline text-[13px] font-semibold text-on-surface hover:border-primary disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
                       >
                         <Upload className="w-4 h-4" />
                         <span>Importar JSON</span>
