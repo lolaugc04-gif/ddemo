@@ -1,0 +1,137 @@
+@import "tailwindcss";
+
+@theme {
+  /* Colors from DOMODACHI SHOP Stitch design */
+  --color-primary: #F279AE;
+  --color-on-primary: #1A0A12;
+  --color-brand-pink: #F279AE;
+  --color-on-brand-pink: #1A0A12;
+  --color-primary-container: #5E1630;
+  --color-on-primary-container: #FFD9E6;
+  --color-secondary-container: #3B1A28;
+  --color-on-secondary-container: #F7DCE6;
+
+  --color-background: #121013;
+  --color-on-background: #FAF5F7;
+  --color-surface: #1B171D;
+  --color-on-surface: #FAF5F7;
+  --color-surface-container-low: #161217;
+  --color-surface-container: #281922;
+  --color-surface-container-high: #3A1D2B;
+  --color-on-surface-variant: #C7B8C0;
+
+  --color-outline: #5A4652;
+  --color-outline-variant: #2E242B;
+
+  --color-success: #4ADE80;
+  --color-on-success: #052E16;
+  --color-success-container: #143322;
+  --color-on-success-container: #BBF7D0;
+
+  --color-warning: #FBBF24;
+  --color-on-warning: #2E1A00;
+  --color-warning-container: #362810;
+  --color-on-warning-container: #FDE68A;
+
+  --color-error: #F87171;
+  --color-on-error: #3B0A0A;
+  --color-error-container: #3B1519;
+  --color-on-error-container: #FECACA;
+
+  /* Typography */
+  --font-display: "Poppins", sans-serif;
+  --font-headline: "Poppins", sans-serif;
+  --font-title: "Poppins", sans-serif;
+  --font-body: "Poppins", sans-serif;
+  --font-label: "Poppins", sans-serif;
+
+  /* Spacing tokens matching Stitch config */
+  --spacing-gutter-xs: 4px;
+  --spacing-gutter-sm: 8px;
+  --spacing-gutter-md: 16px;
+  --spacing-gutter-lg: 24px;
+  --spacing-gutter-xl: 32px;
+  --spacing-section: 40px;
+  --spacing-page-margin: 24px;
+
+  /* Radius tokens */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+
+  /* Transitions */
+  --transition-timing-function-state-change: ease-out;
+  --transition-timing-function-surface-enter: cubic-bezier(0.2, 0, 0, 1);
+  --transition-timing-function-surface-exit: cubic-bezier(0.3, 0, 1, 1);
+}
+
+@layer base {
+  html {
+    background-color: var(--color-background, #121013);
+    color: var(--color-on-background, #FAF5F7);
+    font-family: "Poppins", sans-serif;
+    color-scheme: dark;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--color-background, #121013);
+    color: var(--color-on-background, #FAF5F7);
+    overflow-x: hidden;
+  }
+
+  /* Custom accent checkbox styling faithfully matching Stitch */
+  input[type="checkbox"] {
+    accent-color: var(--color-primary, #F279AE);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+.domodachi-checkbox {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  border-radius: 5px;
+  border: 1.5px solid var(--color-outline, #5A4652);
+  background-color: var(--color-surface-container, #281922);
+  display: inline-grid;
+  place-content: center;
+  cursor: pointer;
+  transition: background-color 150ms ease-out, border-color 150ms ease-out, box-shadow 150ms ease-out;
+}
+
+.domodachi-checkbox:hover {
+  border-color: var(--color-primary, #F279AE);
+}
+
+.domodachi-checkbox:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary, #F279AE) 35%, transparent);
+}
+
+.domodachi-checkbox:checked {
+  background-color: var(--color-primary, #F279AE);
+  border-color: var(--color-primary, #F279AE);
+}
+
+.domodachi-checkbox:checked::after {
+  content: "";
+  width: 9px;
+  height: 5px;
+  border-left: 2px solid var(--color-on-primary, #1A0A12);
+  border-bottom: 2px solid var(--color-on-primary, #1A0A12);
+  transform: rotate(-45deg) translate(0.5px, -0.5px);
+}

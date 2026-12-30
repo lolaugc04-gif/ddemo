@@ -1,0 +1,6 @@
+{
+  "name": "DOMODACHI SHOP",
+  "description": "Portal de acceso, Términos y Condiciones y gestión de pedidos internacionales y proxy de DOMODACHI SHOP.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+server.js
+
+# Local Netlify state & archives
+.netlify/
+.netlify.zip
+
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+firebase-applet-config.json
+
+# Logs & OS files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
