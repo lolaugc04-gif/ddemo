@@ -11,11 +11,18 @@ import { apiLoginCustomer, setUserToken } from '../services/api';
 interface LoginViewProps {
   config: SiteConfig;
   onGoToTerms: () => void;
+  onOpenDemoClient: () => void;
   onOpenEditor: () => void;
   onLoggedIn: (account: UserAccount) => void;
 }
 
-export function LoginView({ config, onGoToTerms, onOpenEditor, onLoggedIn }: LoginViewProps) {
+export function LoginView({
+  config,
+  onGoToTerms,
+  onOpenDemoClient,
+  onOpenEditor,
+  onLoggedIn,
+}: LoginViewProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -147,15 +154,25 @@ export function LoginView({ config, onGoToTerms, onOpenEditor, onLoggedIn }: Log
           </button>
         </form>
 
-        <div className="pt-4 border-t border-outline-variant flex items-center justify-between gap-3 text-[13px] text-on-surface-variant">
-          <span>¿Aún no tienes cuenta?</span>
+        <div className="pt-4 border-t border-outline-variant flex flex-col gap-3">
           <button
             type="button"
-            onClick={onGoToTerms}
-            className="text-primary hover:underline font-semibold whitespace-nowrap cursor-pointer"
+            onClick={onOpenDemoClient}
+            className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-surface-container border border-outline hover:bg-primary-container text-[13px] font-semibold text-on-surface transition-colors cursor-pointer"
           >
-            Aceptar términos y registrarme
+            <Eye className="w-4 h-4" aria-hidden="true" />
+            <span>Probar como cliente (demo)</span>
           </button>
+          <div className="flex items-center justify-between gap-3 text-[13px] text-on-surface-variant">
+            <span>¿Aún no tienes cuenta?</span>
+            <button
+              type="button"
+              onClick={onGoToTerms}
+              className="text-primary hover:underline font-semibold whitespace-nowrap cursor-pointer"
+            >
+              Aceptar términos y registrarme
+            </button>
+          </div>
         </div>
       </section>
 

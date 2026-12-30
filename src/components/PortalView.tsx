@@ -3,9 +3,11 @@ import {
   ArrowRight,
   Calculator,
   CheckCircle2,
+  Eye,
   LogOut,
   Pencil,
   Plus,
+  RotateCcw,
   Trash2,
   X,
 } from 'lucide-react';
@@ -32,6 +34,9 @@ type PortalTab = 'resumen' | 'catalogo' | 'pedidos' | 'envios' | 'ems' | 'reglas
 interface PortalViewProps {
   config: SiteConfig;
   account: UserAccount;
+  isDemoClient?: boolean;
+  onResetDemoClient?: () => void;
+  onExitDemoClient?: () => void;
   onUpdateAccount: (updated: UserAccount) => void;
   onOpenEditor: () => void;
   onSignOut: () => void;
@@ -56,6 +61,9 @@ const FILTER_OPTIONS: { id: 'todos' | OrderStatus; label: string }[] = [
 export function PortalView({
   config,
   account,
+  isDemoClient = false,
+  onResetDemoClient,
+  onExitDemoClient,
   onUpdateAccount,
   onOpenEditor,
   onSignOut,
@@ -205,13 +213,51 @@ export function PortalView({
 
   return (
     <div className="min-h-screen bg-background text-on-background flex flex-col">
+      {/* Persistent Demo Client Banner */}
+      {isDemoClient && (
+        <div
+          role="alert"
+          className="sticky top-0 z-50 w-full bg-warning-container border-b border-outline text-on-warning-container px-4 sm:px-6 py-2.5"
+        >
+          <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2 text-[13px]">
+            <div className="flex items-center gap-2 font-semibold min-w-0">
+              <Eye className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>
+                Modo prueba Cliente — Estás probando la tienda como clienta. Ningún pedido ni pago es real.
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {onResetDemoClient && (
+                <button
+                  type="button"
+                  onClick={onResetDemoClient}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface border border-outline text-[12px] font-semibold text-on-surface hover:bg-surface-container cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Restablecer prueba</span>
+                </button>
+              )}
+              {onExitDemoClient && (
+                <button
+                  type="button"
+                  onClick={onExitDemoClient}
+                  className="px-3 py-1 rounded-full bg-primary text-on-primary text-[12px] font-semibold hover:opacity-95 cursor-pointer"
+                >
+                  Salir / Crear cuenta real
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Clean 3-zone Top Bar */}
       <header className="w-full border-b border-outline-variant bg-surface">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-6">
           <BrandMark
             brandName={config.brandName}
             logoUrl={config.brandLogoUrl}
-            subtitle={`Masterlist ${account.masterlistId}`}
+            subtitle={isDemoClient ? `DEMO · ${account.masterlistId}` : `Masterlist ${account.masterlistId}`}
             onClick={() => setActiveTab('resumen')}
           />
 
@@ -243,11 +289,11 @@ export function PortalView({
 
           <button
             type="button"
-            onClick={onSignOut}
+            onClick={isDemoClient && onExitDemoClient ? onExitDemoClient : onSignOut}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-outline text-on-surface hover:border-primary hover:text-primary text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Cerrar sesión</span>
+            <span>{isDemoClient ? 'Salir de prueba' : 'Cerrar sesión'}</span>
           </button>
         </div>
 
@@ -462,6 +508,7 @@ export function PortalView({
           <CatalogView
             config={config}
             isSignedIn={true}
+            demoClientMode={isDemoClient}
             embedded
             onRequestProduct={(product: ProductItem) => {
               const newOrder: OrderRequest = {
@@ -916,6 +963,7 @@ export function PortalView({
         {activeTab === 'envios' && (
           <ShipmentRequestPanel
             account={account}
+            demoClientMode={isDemoClient}
             onUpdateAccount={onUpdateAccount}
           />
         )}
@@ -1044,7 +1092,7 @@ export function PortalView({
               </div>
             </div>
 
-            <PaymentReceiptsPanel config={config} account={account} />
+            <PaymentReceiptsPanel config={config} account={account} demoClientMode={isDemoClient} />
           </section>
         )}
 
@@ -1104,16 +1152,18 @@ export function PortalView({
       <footer className="border-t border-outline-variant py-4 px-4 sm:px-6">
         <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-3 text-[12px] text-on-surface-variant">
           <span>
-            {config.brandName} · Términos v{config.termsVersion}
+            {config.brandName} · {isDemoClient ? 'Modo prueba Cliente (datos simulados)' : `Términos v${config.termsVersion}`}
           </span>
-          <button
-            type="button"
-            onClick={onOpenEditor}
-            className="inline-flex items-center gap-1.5 text-on-surface-variant hover:text-primary font-semibold transition-colors cursor-pointer"
-          >
-            <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Entrar como editor</span>
-          </button>
+          {!isDemoClient && (
+            <button
+              type="button"
+              onClick={onOpenEditor}
+              className="inline-flex items-center gap-1.5 text-on-surface-variant hover:text-primary font-semibold transition-colors cursor-pointer"
+            >
+              <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Entrar como editor</span>
+            </button>
+          )}
         </div>
       </footer>
     </div>

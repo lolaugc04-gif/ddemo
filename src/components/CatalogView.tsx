@@ -23,6 +23,13 @@ import {
   saveWishlist,
   subscribeShopLists,
 } from '../utils/shopLists';
+import {
+  loadDemoClientCart,
+  loadDemoClientWishlist,
+  saveDemoClientCart,
+  saveDemoClientWishlist,
+  subscribeDemoClientLists,
+} from '../data/demoClientData';
 import { BrandMark } from './BrandMark';
 import { SmartImage } from './SmartImage';
 import { CartDrawer, WishlistDrawer } from './ShopDrawers';
@@ -30,6 +37,7 @@ import { CartDrawer, WishlistDrawer } from './ShopDrawers';
 interface CatalogViewProps {
   config: SiteConfig;
   isSignedIn: boolean;
+  demoClientMode?: boolean;
   onRequestProduct: (product: ProductItem) => void;
   onCheckoutCart?: (
     items: { product: ProductItem; quantity: number }[],
@@ -52,6 +60,7 @@ const PRODUCT_STATUS_LABELS: Record<ProductStatus, string> = {
 export function CatalogView({
   config,
   isSignedIn,
+  demoClientMode = false,
   onRequestProduct,
   onCheckoutCart,
   onBackToTerms,
@@ -60,23 +69,31 @@ export function CatalogView({
   onOpenEditor,
   embedded = false,
 }: CatalogViewProps) {
+  const readCart = demoClientMode ? loadDemoClientCart : loadCart;
+  const writeCart = demoClientMode ? saveDemoClientCart : saveCart;
+  const readWishlist = demoClientMode ? loadDemoClientWishlist : loadWishlist;
+  const writeWishlist = demoClientMode ? saveDemoClientWishlist : saveWishlist;
+  const subscribeLists = demoClientMode ? subscribeDemoClientLists : subscribeShopLists;
+
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('Todas');
   const [selectedProduct, setSelectedProduct] = useState<ProductItem | null>(null);
   const [detailQty, setDetailQty] = useState(1);
 
-  const [cartEntries, setCartEntries] = useState<CartEntry[]>(() => loadCart());
-  const [wishlistIds, setWishlistIds] = useState<string[]>(() => loadWishlist());
+  const [cartEntries, setCartEntries] = useState<CartEntry[]>(() => readCart());
+  const [wishlistIds, setWishlistIds] = useState<string[]>(() => readWishlist());
   const [cartOpen, setCartOpen] = useState(false);
   const [wishlistOpen, setWishlistOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
-    return subscribeShopLists(() => {
-      setCartEntries(loadCart());
-      setWishlistIds(loadWishlist());
+    setCartEntries(readCart());
+    setWishlistIds(readWishlist());
+    return subscribeLists(() => {
+      setCartEntries(readCart());
+      setWishlistIds(readWishlist());
     });
-  }, []);
+  }, [demoClientMode]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -113,7 +130,7 @@ export function CatalogView({
   const addToCart = (product: ProductItem, qty = 1) => {
     if (product.status === 'agotado' || product.slotsAvailable === 0) return;
     const maxQty = product.slotsAvailable > 0 ? product.slotsAvailable : 99;
-    const current = loadCart();
+    const current = readCart();
     const existing = current.find((e) => e.productId === product.id);
     const next = existing
       ? current.map((e) =>
@@ -129,38 +146,38 @@ export function CatalogView({
             addedAt: new Date().toISOString(),
           },
         ];
-    saveCart(next);
+    writeCart(next);
     setCartEntries(next);
     showToast(`«${product.title}» agregado al carrito`);
   };
 
   const updateCartQty = (productId: string, nextQty: number) => {
-    const current = loadCart();
+    const current = readCart();
     const next =
       nextQty <= 0
         ? current.filter((e) => e.productId !== productId)
         : current.map((e) => (e.productId === productId ? { ...e, quantity: nextQty } : e));
-    saveCart(next);
+    writeCart(next);
     setCartEntries(next);
   };
 
   const removeFromCart = (productId: string) => {
-    const next = loadCart().filter((e) => e.productId !== productId);
-    saveCart(next);
+    const next = readCart().filter((e) => e.productId !== productId);
+    writeCart(next);
     setCartEntries(next);
   };
 
   const clearCart = () => {
-    saveCart([]);
+    writeCart([]);
     setCartEntries([]);
     showToast('Carrito vaciado');
   };
 
   const toggleWishlist = (product: ProductItem) => {
-    const current = loadWishlist();
+    const current = readWishlist();
     const exists = current.includes(product.id);
     const next = exists ? current.filter((id) => id !== product.id) : [...current, product.id];
-    saveWishlist(next);
+    writeWishlist(next);
     setWishlistIds(next);
     showToast(
       exists
@@ -171,13 +188,13 @@ export function CatalogView({
 
   const handleMoveWishlistToCart = (product: ProductItem) => {
     addToCart(product, 1);
-    const nextWish = loadWishlist().filter((id) => id !== product.id);
-    saveWishlist(nextWish);
+    const nextWish = readWishlist().filter((id) => id !== product.id);
+    writeWishlist(nextWish);
     setWishlistIds(nextWish);
   };
 
   const handleMoveAllWishlistToCart = (products: ProductItem[]) => {
-    const currentCart = [...loadCart()];
+    const currentCart = [...readCart()];
     const movedIds = new Set<string>();
     for (const product of products) {
       if (product.status === 'agotado' || product.slotsAvailable === 0) continue;
@@ -197,10 +214,10 @@ export function CatalogView({
         });
       }
     }
-    saveCart(currentCart);
+    writeCart(currentCart);
     setCartEntries(currentCart);
-    const nextWish = loadWishlist().filter((id) => !movedIds.has(id));
-    saveWishlist(nextWish);
+    const nextWish = readWishlist().filter((id) => !movedIds.has(id));
+    writeWishlist(nextWish);
     setWishlistIds(nextWish);
     setWishlistOpen(false);
     setCartOpen(true);
@@ -222,10 +239,10 @@ export function CatalogView({
         onRequestProduct(item.product);
       }
     }
-    saveCart([]);
+    writeCart([]);
     setCartEntries([]);
     setCartOpen(false);
-    showToast('Pedido enviado a Mis pedidos');
+    showToast(demoClientMode ? 'Pedido de prueba simulado en Mis pedidos' : 'Pedido enviado a Mis pedidos');
   };
 
   const openProductDetail = (product: ProductItem) => {
@@ -662,8 +679,8 @@ export function CatalogView({
         onMoveToCart={handleMoveWishlistToCart}
         onMoveAllToCart={handleMoveAllWishlistToCart}
         onRemove={(id) => {
-          const next = loadWishlist().filter((x) => x !== id);
-          saveWishlist(next);
+          const next = readWishlist().filter((x) => x !== id);
+          writeWishlist(next);
           setWishlistIds(next);
         }}
       />

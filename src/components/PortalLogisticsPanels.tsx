@@ -30,6 +30,12 @@ import {
   apiUploadReceipt,
   getUserToken,
 } from '../services/api';
+import {
+  loadDemoClientReceipts,
+  loadDemoClientShipments,
+  saveDemoClientReceipts,
+  saveDemoClientShipments,
+} from '../data/demoClientData';
 
 const TRANSIT_LINE_OPTIONS = [
   'Línea 1 (Rosa)',
@@ -181,9 +187,11 @@ export function ProfileAddressesCard({
 export function ShipmentRequestPanel({
   account,
   onUpdateAccount,
+  demoClientMode = false,
 }: {
   account: UserAccount;
   onUpdateAccount: (updated: UserAccount) => void;
+  demoClientMode?: boolean;
 }) {
   const savedAddresses = account.savedAddresses || [];
   const [shipments, setShipments] = useState<ShipmentItem[]>([]);
@@ -210,10 +218,14 @@ export function ShipmentRequestPanel({
   const [success, setSuccess] = useState<string | null>(null);
 
   useEffect(() => {
+    if (demoClientMode) {
+      setShipments(loadDemoClientShipments());
+      return;
+    }
     const token = getUserToken();
     if (!token) return;
     apiFetchMyShipments(token).then(setShipments);
-  }, []);
+  }, [demoClientMode]);
 
   const applySavedAddress = (addrId: string) => {
     setSelectedAddressId(addrId);
@@ -248,12 +260,6 @@ export function ShipmentRequestPanel({
     setError(null);
     setSuccess(null);
 
-    const token = getUserToken();
-    if (!token) {
-      setError('Vuelve a iniciar sesión para enviar tu solicitud.');
-      return;
-    }
-
     const finalTransitLine =
       deliveryType === 'entrega_personal'
         ? transitLineOption === 'Otro'
@@ -278,6 +284,70 @@ export function ShipmentRequestPanel({
         setError('Completa nombre, teléfono, calle y número, colonia, ciudad/estado y código postal.');
         return;
       }
+    }
+
+    if (demoClientMode) {
+      const carrierLabel =
+        deliveryType === 'paqueteria_privada'
+          ? `Paquetería privada (${privateCarrier})`
+          : deliveryType === 'entrega_personal'
+            ? `Entrega personal · ${finalTransitLine}`
+            : 'Correos de México';
+      const formattedDest =
+        deliveryType === 'entrega_personal'
+          ? `Entrega personal — ${finalTransitLine}`
+          : [street.trim(), neighborhood.trim() ? `Col. ${neighborhood.trim()}` : '', cityState.trim(), postalCode.trim() ? `CP ${postalCode.trim()}` : '']
+              .filter(Boolean)
+              .join(', ');
+      const demoShipment: ShipmentItem = {
+        id: `demo_cli_ship_${Date.now()}`,
+        code: `#DEMO-ENV-${String(shipments.length + 1).padStart(2, '0')}`,
+        clientName: fullName.trim(),
+        masterlistId: account.masterlistId,
+        destination: formattedDest,
+        carrier: carrierLabel,
+        weightKg: 1.0,
+        trackingCode: '',
+        status: 'por_cotizar',
+        notes: notes.trim() || undefined,
+        deliveryType,
+        privateCarrier: deliveryType === 'paqueteria_privada' ? privateCarrier : undefined,
+        transitLine: deliveryType === 'entrega_personal' ? finalTransitLine : undefined,
+        shippingPhone: phone.trim(),
+        shippingReferences: references.trim() || undefined,
+        createdAt: new Date().toISOString(),
+      };
+      const nextList = [demoShipment, ...shipments];
+      setShipments(nextList);
+      saveDemoClientShipments(nextList);
+      if (saveAddress && deliveryType !== 'entrega_personal' && street.trim()) {
+        const newAddr: ShippingAddress = {
+          id: `demo_cli_addr_${Date.now()}`,
+          label: label.trim() || neighborhood.trim() || cityState.trim(),
+          fullName: fullName.trim(),
+          phone: phone.trim(),
+          street: street.trim(),
+          neighborhood: neighborhood.trim(),
+          cityState: cityState.trim(),
+          postalCode: postalCode.trim(),
+          references: references.trim() || undefined,
+          createdAt: new Date().toISOString(),
+        };
+        onUpdateAccount({
+          ...account,
+          savedAddresses: [newAddr, ...savedAddresses].slice(0, 10),
+        });
+      }
+      setNotes('');
+      setCustomTransitLine('');
+      setSuccess(`Envío de prueba ${demoShipment.code} simulado localmente (no se envió a producción).`);
+      return;
+    }
+
+    const token = getUserToken();
+    if (!token) {
+      setError('Vuelve a iniciar sesión para enviar tu solicitud.');
+      return;
     }
 
     setSubmitting(true);
@@ -620,9 +690,11 @@ export function ShipmentRequestPanel({
 export function PaymentReceiptsPanel({
   config,
   account,
+  demoClientMode = false,
 }: {
   config: SiteConfig;
   account: UserAccount;
+  demoClientMode?: boolean;
 }) {
   const paymentAccounts = config.paymentAccounts || [];
   const [receipts, setReceipts] = useState<PaymentReceipt[]>([]);
@@ -642,10 +714,14 @@ export function PaymentReceiptsPanel({
   const [success, setSuccess] = useState<string | null>(null);
 
   useEffect(() => {
+    if (demoClientMode) {
+      setReceipts(loadDemoClientReceipts());
+      return;
+    }
     const token = getUserToken();
     if (!token) return;
     apiFetchMyReceipts(token).then(setReceipts);
-  }, []);
+  }, [demoClientMode]);
 
   const handleCopy = async (id: string, value: string) => {
     try {
@@ -679,11 +755,6 @@ export function PaymentReceiptsPanel({
     setError(null);
     setSuccess(null);
 
-    const token = getUserToken();
-    if (!token) {
-      setError('Vuelve a iniciar sesión para subir comprobantes.');
-      return;
-    }
     const parsedAmount = Number.parseFloat(amount);
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
       setError('Ingresa un monto válido mayor a $0.');
@@ -691,6 +762,41 @@ export function PaymentReceiptsPanel({
     }
     if (!fileDataUrl) {
       setError('Adjunta la imagen o PDF de tu comprobante de pago.');
+      return;
+    }
+
+    if (demoClientMode) {
+      const demoReceipt: PaymentReceipt = {
+        id: `demo_cli_rcpt_${Date.now()}`,
+        userId: account.id,
+        masterlistId: account.masterlistId,
+        clientName: account.fullName,
+        clientEmail: account.email,
+        orderCode: orderCode.trim() || '',
+        amountMxn: parsedAmount,
+        method,
+        notes: notes.trim() || '',
+        fileName: fileName || 'comprobante-demo',
+        fileType: fileType || 'image/jpeg',
+        fileDataUrl,
+        status: 'pendiente',
+        createdAt: new Date().toISOString(),
+      };
+      const next = [demoReceipt, ...receipts];
+      setReceipts(next);
+      saveDemoClientReceipts(next);
+      setAmount('');
+      setNotes('');
+      setFileName('');
+      setFileType('');
+      setFileDataUrl('');
+      setSuccess('Comprobante simulado en modo prueba. Ningún pago real fue enviado.');
+      return;
+    }
+
+    const token = getUserToken();
+    if (!token) {
+      setError('Vuelve a iniciar sesión para subir comprobantes.');
       return;
     }
 

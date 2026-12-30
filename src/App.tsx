@@ -41,11 +41,22 @@ import {
   setUserToken,
 } from './services/api';
 
-type RouteView = 'terminos' | 'registro' | 'login' | 'catalogo' | 'portal' | 'editor';
+import {
+  buildDemoClientConfig,
+  clearDemoClientSession,
+  isDemoClientActive,
+  loadDemoClientAccount,
+  resetDemoClientSession,
+  saveDemoClientAccount,
+  startDemoClientSession,
+} from './data/demoClientData';
 
-function resolveRouteFromHash(hasSession: boolean): RouteView {
+type RouteView = 'terminos' | 'registro' | 'login' | 'catalogo' | 'portal' | 'demo-cliente' | 'editor';
+
+function resolveRouteFromHash(hasSession: boolean, hasDemoClient = false): RouteView {
   const hash = window.location.hash.replace(/^#/, '').toLowerCase();
   if (hash === 'editor') return 'editor';
+  if (hash === 'demo-cliente' && hasDemoClient) return 'demo-cliente';
   if (hash === 'catalogo') return 'catalogo';
   if (hash === 'login') return 'login';
   if (hash === 'registro') return 'registro';
@@ -75,14 +86,20 @@ export default function App() {
     getTermsAcceptedTimestamp()
   );
 
+  // Separate simulated customer role (`demo_client`) — stored ONLY in sessionStorage (`domodachi_demo_client_*`)
+  const [demoClientAccount, setDemoClientAccount] = useState<UserAccount | null>(() =>
+    isDemoClientActive() ? loadDemoClientAccount() : null
+  );
+
   const [view, setView] = useState<RouteView>(() => {
     const email = getActiveSessionEmail();
     const hasSession = Boolean(
       email && loadAccounts().some((acc) => acc.email.toLowerCase() === email.toLowerCase())
     );
+    const hasDemo = isDemoClientActive();
     const hash = window.location.hash.replace(/^#/, '').toLowerCase();
     if (!hash && hasSession) return 'portal';
-    return resolveRouteFromHash(hasSession);
+    return resolveRouteFromHash(hasSession, hasDemo);
   });
 
   const navigate = (next: RouteView) => {
@@ -140,12 +157,12 @@ export default function App() {
 
   useEffect(() => {
     const handleHashChange = () => {
-      const next = resolveRouteFromHash(Boolean(account));
+      const next = resolveRouteFromHash(Boolean(account), Boolean(demoClientAccount));
       setView(next);
     };
     window.addEventListener('hashchange', handleHashChange);
     return () => window.removeEventListener('hashchange', handleHashChange);
-  }, [account]);
+  }, [account, demoClientAccount]);
 
   useEffect(() => {
     const titles: Record<RouteView, string> = {
@@ -154,6 +171,7 @@ export default function App() {
       login: `Iniciar sesión — ${siteConfig.brandName}`,
       catalogo: `Catálogo — ${siteConfig.brandName}`,
       portal: `Mi cuenta — ${siteConfig.brandName}`,
+      'demo-cliente': `Modo prueba Cliente — ${siteConfig.brandName}`,
       editor: `Modo editor — ${siteConfig.brandName}`,
     };
     document.title = titles[view];
@@ -326,6 +344,28 @@ export default function App() {
     navigate('login');
   };
 
+  const handleOpenDemoClient = () => {
+    const demoAcc = startDemoClientSession(siteConfig.termsVersion);
+    setDemoClientAccount(demoAcc);
+    navigate('demo-cliente');
+  };
+
+  const handleUpdateDemoClient = (updated: UserAccount) => {
+    setDemoClientAccount(updated);
+    saveDemoClientAccount(updated);
+  };
+
+  const handleResetDemoClient = () => {
+    const fresh = resetDemoClientSession(siteConfig.termsVersion);
+    setDemoClientAccount(fresh);
+  };
+
+  const handleExitDemoClient = () => {
+    clearDemoClientSession();
+    setDemoClientAccount(null);
+    navigate('terminos');
+  };
+
   if (view === 'editor') {
     return (
       <EditorView
@@ -355,6 +395,21 @@ export default function App() {
         onGoToLogin={() => navigate('login')}
         onGoToPortal={() => navigate('portal')}
         onOpenEditor={() => navigate('editor')}
+      />
+    );
+  }
+
+  if (view === 'demo-cliente' && demoClientAccount) {
+    return (
+      <PortalView
+        config={buildDemoClientConfig(siteConfig)}
+        account={demoClientAccount}
+        isDemoClient={true}
+        onResetDemoClient={handleResetDemoClient}
+        onExitDemoClient={handleExitDemoClient}
+        onUpdateAccount={handleUpdateDemoClient}
+        onOpenEditor={() => navigate('editor')}
+        onSignOut={handleExitDemoClient}
       />
     );
   }
@@ -390,6 +445,7 @@ export default function App() {
       <LoginView
         config={siteConfig}
         onGoToTerms={() => navigate('terminos')}
+        onOpenDemoClient={handleOpenDemoClient}
         onOpenEditor={() => navigate('editor')}
         onLoggedIn={handleAuthSuccess}
       />
@@ -403,6 +459,7 @@ export default function App() {
       onAcceptAndContinue={handleAcceptTerms}
       onGoToLogin={() => navigate('login')}
       onOpenCatalog={() => navigate('catalogo')}
+      onOpenDemoClient={handleOpenDemoClient}
       onOpenEditor={() => navigate('editor')}
     />
   );

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, Pencil } from 'lucide-react';
+import { ArrowRight, Eye, Pencil } from 'lucide-react';
 import { SiteConfig } from '../data/siteConfig';
 import { BrandMark } from './BrandMark';
 
@@ -9,6 +9,7 @@ interface TermsViewProps {
   onAcceptAndContinue: () => void;
   onGoToLogin: () => void;
   onOpenCatalog: () => void;
+  onOpenDemoClient: () => void;
   onOpenEditor: () => void;
 }
 
@@ -18,6 +19,7 @@ export function TermsView({
   onAcceptAndContinue,
   onGoToLogin,
   onOpenCatalog,
+  onOpenDemoClient,
   onOpenEditor,
 }: TermsViewProps) {
   const [accepted, setAccepted] = useState(initialAccepted);
@@ -153,6 +155,14 @@ export function TermsView({
       <div className="w-full max-w-4xl flex flex-wrap items-center justify-between gap-3 px-1 text-[12px] text-on-surface-variant">
         <span>Versión {config.termsVersion}</span>
         <div className="flex items-center gap-5">
+          <button
+            type="button"
+            onClick={onOpenDemoClient}
+            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-container border border-outline hover:bg-primary-container text-on-surface font-semibold transition-colors cursor-pointer"
+          >
+            <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Probar como cliente (demo)</span>
+          </button>
           <button
             type="button"
             onClick={onOpenCatalog}
